@@ -1,60 +1,83 @@
 package com.example.project.dto;
 
 import com.example.project.entity.ReadingGoal;
-import lombok.Getter;
-import lombok.Setter;
-import lombok.NoArgsConstructor;
-import lombok.AllArgsConstructor;
+import lombok.*;
 
 import java.time.LocalDate;
+import java.util.List;
 
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
+@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class ReadingGoalDto {
     private Long id;
     private Long userId;
-    
-    private int targetBooks;
-    private int completedBooks;
-    
-    private int targetReviews;
-    private int completedReviews;
 
-    private int targetMinutes;
-    private int completedMinutes;
+    private ReadingGoal.GoalType goalType;
+
+    private Integer targetBooks;
+    private Integer completedBooks;
+
+    private Integer targetReviews;
+    private Integer completedReviews;
+
+    private Integer targetMinutes;
+    private Integer completedMinutes;
+
+    private Double bookProgress;
+    private Double reviewProgress;
+    private Double timeProgress;
 
     private LocalDate startDate;
     private LocalDate endDate;
+    private Integer year;
+    private Integer month;
 
-    // 엔티티 → DTO 변환
-    public static ReadingGoalDto fromEntity(ReadingGoal goal) {
-        return new ReadingGoalDto(
-            goal.getId(),
-            goal.getUser().getId(),
-            goal.getTargetBooks(),
-            goal.getCompletedBooks(),
-            goal.getTargetReviews(),
-            goal.getCompletedReviews(),
-            goal.getTargetMinutes(),
-            goal.getCompletedMinutes(),
-            goal.getStartDate(),
-            goal.getEndDate()
-        );
+    // ✅ 기간 내 완독한 책 목록
+    private List<BookBriefDto> books;
+
+    private String booksProgressText;
+    private String reviewsProgressText;
+    private String timeProgressText;
+
+    public static ReadingGoalDto fromEntity(ReadingGoal g) {
+        int tb = n(g.getTargetBooks());
+        int cb = n(g.getCompletedBooks());
+        int tr = n(g.getTargetReviews());
+        int cr = n(g.getCompletedReviews());
+        int tm = n(g.getTargetMinutes());
+        int cm = n(g.getCompletedMinutes());
+
+        return ReadingGoalDto.builder()
+                .id(g.getId())
+                .userId(g.getUser().getId())
+                .goalType(g.getGoalType())
+                .targetBooks(g.getTargetBooks())
+                .completedBooks(g.getCompletedBooks())
+                .targetReviews(g.getTargetReviews())
+                .completedReviews(g.getCompletedReviews())
+                .targetMinutes(g.getTargetMinutes())
+                .completedMinutes(g.getCompletedMinutes())
+                .bookProgress(g.getBookProgress())
+                .reviewProgress(g.getReviewProgress())
+                .timeProgress(g.getTimeProgress())
+                .startDate(g.getStartDate())
+                .endDate(g.getEndDate())
+                .year(g.getYear())
+                .month(g.getMonth())
+                // books는 서비스에서 채움
+                .books(null)
+                .booksProgressText(cb + "권/" + tb + "권")
+                .reviewsProgressText(cr + "개/" + tr + "개")
+                .timeProgressText(minutesToText(cm) + "/" + minutesToText(tm))
+                .build();
     }
 
-    // DTO → 엔티티 변환
-    public ReadingGoal toEntity() {
-        ReadingGoal goal = new ReadingGoal();
-        goal.setTargetBooks(this.targetBooks);
-        goal.setCompletedBooks(this.completedBooks);
-        goal.setTargetReviews(this.targetReviews);
-        goal.setCompletedReviews(this.completedReviews);
-        goal.setTargetMinutes(this.targetMinutes);
-        goal.setCompletedMinutes(this.completedMinutes);
-        goal.setStartDate(this.startDate);
-        goal.setEndDate(this.endDate);
-        return goal;
+    private static int n(Integer v) { return v == null ? 0 : v; }
+
+    private static String minutesToText(int m) {
+        int h = m / 60;
+        int mm = m % 60;
+        if (h > 0 && mm > 0) return h + "시간 " + mm + "분";
+        if (h > 0) return h + "시간";
+        return mm + "분";
     }
 }

@@ -1,31 +1,56 @@
 package com.example.project.dto;
 
-import lombok.Getter;
-import lombok.Setter;
+import com.example.project.entity.Book;
+import lombok.*;
 
-@Getter
-@Setter
+@Getter @Setter
+@NoArgsConstructor @AllArgsConstructor @Builder
 public class BookDto {
-    private String title;        // 책 제목
-    private String author;       // 저자
-    private String publisher;    // 출판사
-    private String pubDate;      // 출판일 (YYYY-MM-DD)
-    private String isbn;         // ISBN
-    private String imageUrl;     // 책 표지 이미지 URL
-    private String link;         // 알라딘 책 상세 페이지 URL
-    private String category;     // 장르
-    private int totalPages;      // 전체 페이지 수
+    private Long bookId;
+    private String title;
+    private String author;
+    private String publisher;
+    private String pubDate;
+    private String isbn;
+    private String isbn13;
+    private String cover;
+    private String link;
+    private String categoryName;
+    private int itemPage;
 
-    public BookDto(String title, String author, String publisher, String pubDate, String isbn, 
-                   String imageUrl, String link, String category, int totalPages) {
-        this.title = title;
-        this.author = author;
-        this.publisher = publisher;
-        this.pubDate = pubDate;
-        this.isbn = isbn;
-        this.imageUrl = imageUrl;
-        this.link = link;
-        this.category = category;
-        this.totalPages = totalPages;
+    private Integer popularityScore;
+
+    public Book toEntity() {
+        return Book.builder()
+                .title(this.title)
+                .author(this.author)
+                .publisher(this.publisher)
+                .pubDate(this.pubDate)
+                .isbn(this.isbn)
+                .isbn13(this.isbn13)
+                .cover(this.cover)
+                .link(this.link)
+                .categoryName(this.categoryName)
+                .itemPage(this.itemPage)
+                .build();
+    }
+
+    public static BookDto from(Book book) {
+        return BookDto.builder()
+                .bookId(book.getId())
+                .title(book.getTitle())
+                .author(book.getAuthor())
+                .publisher(book.getPublisher())
+                .pubDate(book.getPubDate())
+                .isbn(book.getIsbn())
+                .isbn13(book.getIsbn13())
+                .cover(book.getCover())
+                .link(book.getLink())
+                .categoryName(book.getCategoryName())
+                .itemPage(book.getItemPage())
+                .popularityScore(
+                        book.getReviews() != null ? book.getReviews().size() : 0
+                )
+                .build();
     }
 }

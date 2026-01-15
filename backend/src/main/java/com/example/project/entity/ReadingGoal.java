@@ -1,12 +1,13 @@
 package com.example.project.entity;
 
-import jakarta.persistence.*;
 import lombok.*;
+import javax.persistence.*;
 import java.time.LocalDate;
 
 @Entity
 @Getter
 @Setter
+@Builder
 @NoArgsConstructor
 @AllArgsConstructor
 @Table(name = "reading_goals")
@@ -14,6 +15,7 @@ public class ReadingGoal {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "goal_id")
     private Long id;
 
     @ManyToOne
@@ -21,53 +23,85 @@ public class ReadingGoal {
     private User user;
 
     @Enumerated(EnumType.STRING)
-    private GoalType goalType; // MONTHLY 또는 YEARLY
+    @Column(name = "goal_type", nullable = false)
+    private GoalType goalType;
 
-    private int targetBooks;  // 목표 도서 수
-    private int completedBooks; // 완료한 도서 수
+    @Column(nullable = false)
+    private int year;
 
-    private int targetReviews;  // 목표 감상문 개수
-    private int completedReviews; // 완료한 감상문 개수
+    @Column
+    private Integer month;
 
-    private int targetMinutes;  // 목표 독서 시간 (분)
-    private int completedMinutes; // 완료한 독서 시간 (분)
+    @Column(name = "target_books", nullable = false)
+    private int targetBooks;
 
-    private double bookProgress;  // 책 목표 진행률 (%)
-    private double reviewProgress;  // 감상문 목표 진행률 (%)
-    private double timeProgress;  // 독서 시간 목표 진행률 (%)
+    @Column(name = "completed_books", nullable = false)
+    private int completedBooks;
 
+    @Column(name = "target_reviews")
+    private int targetReviews;
+
+    @Column(name = "completed_reviews", nullable = false)
+    private int completedReviews;
+
+    @Column(name = "target_minutes", nullable = false)
+    private int targetMinutes;
+
+    @Column(name = "completed_minutes", nullable = false)
+    private int completedMinutes;
+
+    @Column(name = "book_progress", nullable = false)
+    private double bookProgress;
+
+    @Column(name = "review_progress", nullable = false)
+    private double reviewProgress;
+
+    @Column(name = "time_progress", nullable = false)
+    private double timeProgress;
+
+    @Column(name = "start_date")
     private LocalDate startDate;
+
+    @Column(name = "end_date")
     private LocalDate endDate;
 
-    // ✅ 진행률 업데이트 메서드
-    public void updateProgress() {
-        bookProgress = (targetBooks > 0) ? ((double) completedBooks / targetBooks) * 100 : 0;
-        reviewProgress = (targetReviews > 0) ? ((double) completedReviews / targetReviews) * 100 : 0;
-        timeProgress = (targetMinutes > 0) ? ((double) completedMinutes / targetMinutes) * 100 : 0;
+    // (옵션) 동시성 안전을 위한 낙관적 락
+    // @Version
+    // private Long version;
 
-        // 모든 목표를 달성하면 종료 날짜 기록
-        if (bookProgress >= 100 && reviewProgress >= 100 && timeProgress >= 100) {
+    public void updateProgress() {
+        bookProgress   = pct(completedBooks,   targetBooks);
+        reviewProgress = pct(completedReviews, targetReviews);
+        timeProgress   = pct(completedMinutes, targetMinutes);
+
+        // 모두 100%면 종료일 스탬프
+        if (bookProgress >= 100.0 && reviewProgress >= 100.0 && timeProgress >= 100.0) {
             this.endDate = LocalDate.now();
         }
     }
 
-    // ✅ 목표 달성 업데이트 메서드 (책, 감상문, 독서 시간)
+    private double pct(int done, int target) {
+        if (target <= 0) return 0.0;
+        double p = ((double) done / (double) target) * 100.0;
+        if (p > 100.0) p = 100.0;
+        if (p < 0.0)   p = 0.0;
+        return p;
+    }
+
     public void completeBook() {
-        this.completedBooks++;
+        this.completedBooks = Math.max(0, this.completedBooks + 1);
         updateProgress();
     }
 
     public void completeReview() {
-        this.completedReviews++;
+        this.completedReviews = Math.max(0, this.completedReviews + 1);
         updateProgress();
     }
 
     public void addReadingTime(int minutes) {
-        this.completedMinutes += minutes;
+        this.completedMinutes = Math.max(0, this.completedMinutes + Math.max(0, minutes));
         updateProgress();
     }
 
-    public enum GoalType {
-        MONTHLY, YEARLY
-    }
+    public enum GoalType { MONTHLY, YEARLY }
 }

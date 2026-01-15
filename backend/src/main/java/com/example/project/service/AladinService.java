@@ -4,10 +4,10 @@ import com.example.project.dto.BookDto;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
-import org.springframework.http.ResponseEntity;
-import org.springframework.http.HttpMethod;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,59 +16,115 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AladinService {
 
-    private final RestTemplate restTemplate = new RestTemplate();
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final RestTemplate restTemplate;
 
-    private static final String ALADIN_API_URL = "https://www.aladin.co.kr/ttb/api/ItemSearch.aspx";
-    private static final String TTB_KEY = "ttbheebi16541715001";
+    @Value("${aladin.api.key}")
+    private String apiKey;
 
-    public List<BookDto> searchBooks(String keyword) {
-        String requestUrl = ALADIN_API_URL +
-                "?TTBKey=" + TTB_KEY +
-                "&Query=" + keyword +
-                "&QueryType=Title&MaxResults=10&SearchTarget=Book&output=js&Version=20131101";
-
-        List<BookDto> books = new ArrayList<>();
-        
+    /**
+     * 알라딘 API 기반 검색 (정렬 지원)
+     * sort: popular | rating | latest
+     * page: 0부터 시작
+     * size: 1~100 권장
+     */
+    public List<BookDto> searchBooks(String query, String sort, int page, int size) {
         try {
-            // API 호출
-            ResponseEntity<String> response = restTemplate.exchange(requestUrl, HttpMethod.GET, null, String.class);
+            String aladinSort = mapSort(sort);
 
-            // 응답이 정상적인 경우에만 처리
-            if (response.getStatusCode().is2xxSuccessful()) {
-                // JSON 파싱
-                JsonNode root = objectMapper.readTree(response.getBody());
-                JsonNode items = root.path("item");
+            int safeSize = Math.min(Math.max(1, size), 100);
+            int start = Math.max(1, page * safeSize + 1);
 
-                // 'item'이 존재하지 않으면 빈 리스트 반환
-                if (items.isArray()) {
-                    for (JsonNode item : items) {
-                        String category = item.path("categoryName").asText(); // 🔹 장르
-                        int totalPages = item.path("subInfo").path("itemPage").asInt(0); // 🔹 전체 페이지 수 (없으면 0)
+            String url = UriComponentsBuilder.fromHttpUrl("https://www.aladin.co.kr/ttb/api/ItemSearch.aspx")
+                    .queryParam("ttbkey", apiKey)
+                    .queryParam("Query", query == null ? "" : query)
+                    .queryParam("QueryType", "Title")
+                    .queryParam("SearchTarget", "Book")
+                    .queryParam("Start", start)
+                    .queryParam("MaxResults", safeSize)
+                    .queryParam("Sort", aladinSort) // SalesPoint | CustomerRating | PublishTime
+                    .queryParam("output", "js")
+                    .queryParam("Version", "20131101")
+                    .build()
+                    .toUriString();
 
-                        BookDto book = new BookDto(
-                                item.path("title").asText(),
-                                item.path("author").asText(),
-                                item.path("publisher").asText(),
-                                item.path("pubDate").asText(),
-                                item.path("isbn").asText(),
-                                item.path("cover").asText(),
-                                item.path("link").asText(),
-                                category,
-                                totalPages
-                        );
-                        books.add(book);
-                    }
+            String response = restTemplate.getForObject(url, String.class);
+
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(response);
+            JsonNode items = root.path("item");
+
+            List<BookDto> books = new ArrayList<>();
+            if (items.isArray()) {
+                for (JsonNode item : items) {
+                    books.add(parseBook(item));
                 }
-            } else {
-                // 응답 코드가 2xx가 아닌 경우 오류 로그 추가
-                System.err.println("API 요청 실패, 상태 코드: " + response.getStatusCode());
             }
-        } catch (Exception e) {
-            // API 호출, JSON 파싱, 기타 예외 처리
-            e.printStackTrace();
-        }
+            return books;
 
-        return books;
+        } catch (Exception e) {
+            throw new RuntimeException("알라딘 API 호출/파싱 중 오류 발생", e);
+        }
+    }
+
+    /** 기본 popular, page=0, size=10 */
+    public List<BookDto> searchBooks(String query) {
+        return searchBooks(query, "popular", 0, 10);
+    }
+
+    /** ✅ ISBN13 단권 조회 (BookService.importFromAladinByIsbn13 에서 사용) */
+    public BookDto fetchByIsbn13(String isbn13) {
+        if (isbn13 == null || isbn13.isBlank()) return null;
+        try {
+            String url = UriComponentsBuilder.fromHttpUrl("https://www.aladin.co.kr/ttb/api/ItemLookUp.aspx")
+                    .queryParam("ttbkey", apiKey)
+                    .queryParam("ItemIdType", "ISBN13")
+                    .queryParam("ItemId", isbn13)
+                    .queryParam("output", "js")
+                    .queryParam("Version", "20131101")
+                    .build()
+                    .toUriString();
+
+            String response = restTemplate.getForObject(url, String.class);
+
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(response);
+            JsonNode items = root.path("item");
+            if (items.isArray() && items.size() > 0) {
+                return parseBook(items.get(0));
+            }
+            return null;
+        } catch (Exception e) {
+            throw new RuntimeException("알라딘 단권 조회 실패 (ISBN13=" + isbn13 + ")", e);
+        }
+    }
+
+    /** 공통 파서 */
+    private BookDto parseBook(JsonNode item) {
+        String link = item.path("link").asText("");
+        // 알라딘 응답에 종종 &amp; 형태가 있어 가독성 위해 교정
+        if (link != null) link = link.replace("&amp;", "&");
+
+        return BookDto.builder()
+                .title(item.path("title").asText(""))
+                .author(item.path("author").asText(""))
+                .publisher(item.path("publisher").asText(""))
+                .pubDate(item.path("pubDate").asText(""))
+                .isbn(item.path("isbn").asText(""))
+                .isbn13(item.path("isbn13").asText(""))
+                .cover(item.path("cover").asText(""))
+                .link(link)
+                .categoryName(item.path("categoryName").asText(""))
+                .itemPage(item.path("itemPage").asInt(0))
+                .build();
+    }
+
+    private String mapSort(String sort) {
+        if (sort == null) return "SalesPoint";
+        return switch (sort.toLowerCase()) {
+            case "rating" -> "CustomerRating";
+            case "latest" -> "PublishTime";
+            case "popular" -> "SalesPoint";
+            default -> "SalesPoint";
+        };
     }
 }
